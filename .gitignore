@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.cache/
+*.gguf
+*.safetensors
+Qwen3.8-27B*/
+mlx-*/
+wikitext-2/
+*.txt
+!README.md
