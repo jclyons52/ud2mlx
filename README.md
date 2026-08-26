@@ -108,3 +108,20 @@ Ordered by expected gain ÷ effort:
 - `mlx-qwen3.8-27b-unsloth/` (17 GB) — double-quantized, superseded by -fp16
 - `Qwen3.8-27B-imatrix-grid/` (~50 GB) — regenerable from script
 - `mlx-Qwen3.8-27B-UD-Q3_K_XL-g32/` (12 GB) — experiment, kept results only
+
+## GPTQ validation (2026-08-26)
+
+`capture_hessians.py` + `gptq_run.py` are now working end-to-end:
+
+- capture: 496/496 weights, ~4 min for 4x512 calib tokens (must mx.eval each
+  H increment inside Catcher.__call__ or the lazy graph OOMs; also
+  mx.eval() returns None - don't assign it)
+- gptq_grid(): per-column scales (group scales break under feedback),
+  symmetric grid, global Hinv rows for updates
+- test_gptq_real.py: L16 gate_proj, 3-bit: RTN hess-loss 1.24 -> GPTQ 0.50
+  (-60%). The remaining gap to llama.cpp is closable.
+
+Gotchas learned:
+- np.savez_compressed on 100MB Hessians = minutes per file; use raw .npy
+- MLX lazy graphs hold activations across blocks -> swap death without eval
+- bf16 arrays need .astype(mx.float32) before np.asarray
