@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ud2mlx"
+version = "0.1.0"
+description = "Reproduce unsloth dynamic GGUF quantizations as native Apple MLX models"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "mlx",
+    "mlx-lm",
+    "numpy",
+    "gguf",
+]
+
+[project.scripts]
+ud2mlx = "ud2mlx.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ud2mlx"]

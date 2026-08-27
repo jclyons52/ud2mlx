@@ -41,8 +41,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from dequant_gguf_to_hf import CONFIG, map_name, dequantize_gguf
-from unsloth_mlx_quant import unsloth_predicate
+from .dequant_gguf_to_hf import CONFIG, map_name, dequantize_gguf
+from .unsloth_mlx_quant import unsloth_predicate
 
 # GGUF quant type -> MLX affine bits (used by --match-source-quants).
 # F16/F32/BF16 tensors are kept bf16 (predicate returns False).
@@ -182,7 +182,7 @@ def summarize(mlx_out: Path):
     print("Load in oMLX by adding the local folder.")
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gguf", required=True)
@@ -196,7 +196,7 @@ def main():
     mode.add_argument("--recipe", action="store_true", help="Unsloth Dynamic 2.0 table (default)")
     mode.add_argument("--match-source-quants", action="store_true",
                       help="per-tensor bits from the GGUF's own quant types")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     from gguf import GGUFReader
     gguf_path = Path(args.gguf)

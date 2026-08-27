@@ -20,39 +20,39 @@ results: `unsloth-mlx-quant.md` (sections 13–16).
 
 ## Quick start — build a quant
 
+Install: `uv pip install -e .` (provides the `ud2mlx` command).
+
 ```bash
-# 0. one-time: fp16 base + tokenizer already in ./Qwen3.8-27B
-#    imatrix + bit-map source GGUFs already downloaded
+# recommended path: GPTQ-direct (best quality)
+ud2mlx capture-hessians --seq 128 --out ./hesseans-128x512   # ~65 min
+ud2mlx gptq-direct --gguf ./<SOME>-UD-Q3_K_XL.gguf \
+    --hesseans ./hesseans-128x512 --out ./mlx-my-q3          # ~75 min
 
-# 1. imatrix-weighted grid checkpoint (bf16 intermediate, ~50 GB)
-python build_imatrix_quant.py --gguf ./<SOME>-UD-Q3_K_XL.gguf \
-    --imatrix ./imatrix_unsloth.gguf --out ./grid-q3
+# lighter path: imatrix weighting only, no Hessians
+ud2mlx imatrix-direct --gguf ./<SOME>-UD-Q3_K_XL.gguf --out ./mlx-my-q3
 
-# 2. standard RTN convert over the grid (lossless)
-python convert_gguf_to_mlx.py --gguf ./<SOME>-UD-Q3_K_XL.gguf \
-    --match-source-quants --hf-path ./grid-q3 --mlx-out mlx-my-q3
+# eval (llama.cpp-compatible: 64x512 windows, same tokenizer math)
+ud2mlx ppl ./mlx-my-q3 wikitext-raw-first32k.txt
 
-# 3. same-token perplexity (apples-to-apples with llama.cpp numbers)
-python mlx_seq_ppl.py mlx-my-q3 wikitext-raw-first32k.txt
-
-# 4. llama.cpp side of the comparison
+# reference: score the GGUF in llama.cpp with the same file/chunking
 llama-perplexity -m <SOME>.gguf -f wikitext-raw-first32k.txt --chunks 64 -ngl 99
 ```
 
+Full stage-by-stage docs: [docs/](docs/README.md).
+
 ## Tooling map
 
-| Script | Purpose |
-|---|---|
-| `direct_quantize.py` | **preferred**: importance-weighted affine search → final MLX weights directly (no grid, no convert) |
-| `convert_gguf_to_mlx.py` | RTN convert; reads per-tensor bits from any qwen35 GGUF |
-| `build_imatrix_quant.py` | importance-weighted affine quant → bf16 grid checkpoint (superseded at ≤3 bits by direct emission) |
-| `diag_gptq_vs_rtn.py` | tensor-level forensics: per-module RMSE of builds vs bf16 base, imatrix-weighted |
-| `gptq_quantize.py` + `capture_hessians.py` | real-Hessian GPTQ scaffold (see below) |
-| `mlx_seq_ppl.py` | sequential-window ppl on an MLX model, llama.cpp-compatible math |
-| `dump_raw_first32k.py` | writes the canonical 32k-token eval file both runtimes score |
-| `dequant_gguf_to_hf.py` | GGUF→bf16 HF checkpoint (all 13 quant types), qwen35 name mapping |
-| `unsloth_mlx_quant.py` | static Dynamic-2.0 predicate (superseded by match-source-quants) |
-| `make_wikitext_txt.py` | jsonl→txt for llama-perplexity |
+| CLI command | Module | Purpose |
+|---|---|---|
+| `imatrix-direct` | `direct_quantize.py` | **preferred (no Hessians)**: importance-weighted affine search → final MLX weights directly |
+| `gptq-direct` | `gptq_direct.py` | **preferred (best)**: real-Hessian GPTQ → final MLX weights directly |
+| `capture-hessians` | `capture_hessians.py` | activation Hessians from the fp16 base |
+| `build-grid` | `build_imatrix_quant.py` | legacy: weighted search → bf16 grid checkpoint (superseded at ≤3 bits) |
+| `convert` | `convert_gguf_to_mlx.py` | legacy: RTN convert; reads per-tensor bits from any qwen35 GGUF |
+| `ppl` | `mlx_seq_ppl.py` | sequential-window ppl, llama.cpp-compatible math |
+| `dequant-gguf` | `dequant_gguf_to_hf.py` | GGUF→bf16 HF checkpoint, qwen35 name mapping |
+| `prep-eval` | `make_wikitext_txt.py` | jsonl→txt for llama-perplexity |
+
 
 ## GPTQ status (the next big step)
 

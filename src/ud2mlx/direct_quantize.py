@@ -19,7 +19,7 @@ from pathlib import Path
 import mlx.core as mx
 import numpy as np
 
-from build_imatrix_quant import GROUP_SIZE, build_maps, weighted_quantize
+from .build_imatrix_quant import GROUP_SIZE, build_maps, weighted_quantize
 
 SRC_DIR = Path("./Qwen3.8-27B")
 
@@ -46,14 +46,14 @@ def transform_key(key):
     return key, None
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--gguf", required=True,
                     help="bit-map source GGUF")
     ap.add_argument("--imatrix", default="./imatrix_unsloth.gguf")
     ap.add_argument("--src", default=str(SRC_DIR))
     ap.add_argument("--out", required=True)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     src = Path(args.src)
     out = Path(args.out)
 

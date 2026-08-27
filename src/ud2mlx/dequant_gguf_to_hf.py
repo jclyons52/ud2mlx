@@ -215,14 +215,14 @@ def dequantize_gguf(gguf: str, out: Path, target_shard_bytes: int = 2 * 2**30):
     print("    OK: exact key + shape match; model loaded with strict=True")
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--gguf", required=True, help="path to the .gguf file")
     ap.add_argument("--out", required=True, help="output directory")
     ap.add_argument(
         "--target-shard-bytes", type=int, default=2 * 2**30, help="~2 GB shards"
     )
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     dequantize_gguf(args.gguf, Path(args.out), args.target_shard_bytes)
 
 

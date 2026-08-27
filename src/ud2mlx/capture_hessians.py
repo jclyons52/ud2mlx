@@ -91,14 +91,14 @@ def capture_block_activations(block, inputs, mask):
     return outputs, Hs
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="./Qwen3.8-27B")
     ap.add_argument("--out", default="./hesseans")
     ap.add_argument("--n-seq", type=int, default=16)
     ap.add_argument("--seq-len", type=int, default=512)
     ap.add_argument("--seed", type=int, default=123)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

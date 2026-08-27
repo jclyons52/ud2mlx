@@ -17,8 +17,8 @@ import mlx.core as mx
 import numpy as np
 from gguf import GGUFReader
 
-from convert_gguf_to_mlx import GGUF_TYPE_BITS
-from dequant_gguf_to_hf import map_name
+from .convert_gguf_to_mlx import GGUF_TYPE_BITS
+from .dequant_gguf_to_hf import map_name
 
 SRC_DIR = Path("./Qwen3.8-27B")
 GRID_DIR = Path("./Qwen3.8-27B-imatrix-grid")
@@ -118,7 +118,7 @@ def weighted_quantize(W_bf16, bits, c, return_params=False):
     return out
 
 
-def main():
+def main(argv=None):
     import argparse
 
     global GRID_DIR, IMATRIX_PATH
@@ -127,7 +127,7 @@ def main():
                     help="bit-map source GGUF (default: %(default)s)")
     ap.add_argument("--imatrix", default=IMATRIX_PATH)
     ap.add_argument("--out", default=str(GRID_DIR))
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     IMATRIX_PATH = args.imatrix
     GRID_DIR = Path(args.out)

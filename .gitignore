@@ -16,3 +16,5 @@ hesseans-*/
 hesseans-128x512/
 mlx-Qwen3.8-27B-UD-Q3_K_XL-gptq-direct/
 gptq_direct_build.log
+upload_hf.sh
+*.egg-info/

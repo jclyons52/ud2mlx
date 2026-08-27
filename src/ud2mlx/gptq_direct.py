@@ -20,8 +20,8 @@ from pathlib import Path
 import mlx.core as mx
 import numpy as np
 
-from build_imatrix_quant import GROUP_SIZE, build_maps
-from direct_quantize import pack_codes, transform_key
+from .build_imatrix_quant import GROUP_SIZE, build_maps
+from .direct_quantize import pack_codes, transform_key
 
 BLOCK = 128
 SCALE_FACTORS = np.geomspace(0.7, 1.25, 7).tolist()
@@ -134,7 +134,7 @@ def gptq_direct(W, H, bits, damp, c):
     return codes.astype(np.uint8), s_full, b_full
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--gguf", required=True)
     ap.add_argument("--hesseans", default="./hesseans-128x512")
@@ -144,7 +144,7 @@ def main():
     ap.add_argument("--only", default=None,
                     help="substring filter on keys (debug)")
 
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     bits_by_hf, imp_by_hf, counts_by_hf = build_maps(gguf_path=args.gguf)
     src_dir = Path(args.src)
     out_dir = Path(args.out)
