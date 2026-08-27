@@ -8,3 +8,6 @@ mlx-*/
 wikitext-2/
 *.txt
 !README.md
+diag-hess/
+debug_capture*.py
+debug_note.py

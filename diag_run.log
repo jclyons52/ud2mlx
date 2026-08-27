@@ -1,0 +1,9 @@
+saved 2 Hessians -> diag-hess/A
+saved 2 Hessians -> diag-hess/B
+Traceback (most recent call last):
+  File "/Users/josephlyons/Projects/jclyons52/ud2mlx/diag_analyze.py", line 62, in <module>
+    main()
+  File "/Users/josephlyons/Projects/jclyons52/ud2mlx/diag_analyze.py", line 43, in main
+    "imatrix": np.asarray(weighted_quantize(mx.array(W.astype(mx.bfloat16)), bits, c).astype(mx.float32)),
+                                                     ^^^^^^^^^^^^^^^^^^^^^
+TypeError: Cannot interpret 'mlx.core.bfloat16' as a data type

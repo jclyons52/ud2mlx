@@ -9,10 +9,14 @@ results: `unsloth-mlx-quant.md` (sections 13–16).
 | Path | PPL (same 32k tokens) | Notes |
 |---|---:|---|
 | GGUF Q3_K_XL in llama.cpp | 6.896 | reference ceiling |
-| MLX plain RTN (`--match-source-quants`) | 8.169 | where we started |
-| MLX imatrix-weighted (Q4_K_M map) | **7.970** | `build_imatrix_quant.py` |
+| MLX plain RTN (Q3_K_XL map) | 8.169 | where we started |
+| MLX imatrix-weighted (Q4_K_M map) | **7.970** | `build_imatrix_quant.py` — best so far |
+| MLX GPTQ, 4×512-calib Hessians (Q4 map) | 8.788 | **regression** — rank-deficient Hessian overfit; see RESUME-NOTES.md |
+| MLX GPTQ, 4×512-calib Hessians (Q3_K_XL map) | 38.644 | **broken build** — needs diagnosis; see RESUME-NOTES.md |
 
 Gap to close vs GGUF: ~1.07 ppl after imatrix weighting (~1.27 before).
+GPTQ with 2048-token Hessians did NOT close it (it widened it); the fix is
+more calibration + damping/rank-truncation. Full status: `RESUME-NOTES.md`.
 
 ## Quick start — build a quant
 
@@ -109,7 +113,14 @@ Ordered by expected gain ÷ effort:
 - `Qwen3.8-27B-imatrix-grid/` (~50 GB) — regenerable from script
 - `mlx-Qwen3.8-27B-UD-Q3_K_XL-g32/` (12 GB) — experiment, kept results only
 
-## GPTQ validation (2026-08-26)
+## GPTQ validation (2026-08-26) — SUPERSEDED, see RESUME-NOTES.md
+
+The in-sample −60% hess-loss did not survive holdout: full-model Q4-GPTQ
+measured 8.788 vs imatrix 7.970 (2026-08-27). The 2048-token Hessians are
+rank-deficient (I up to 17408); error feedback amplifies damped null-space
+noise. The scaffold below is intact; the missing piece is now known:
+calibration quantity (≥ n·γ per input dim), damping/rank-truncation, and
+per-group scales matching the final quantizer.
 
 `capture_hessians.py` + `gptq_run.py` are now working end-to-end:
 

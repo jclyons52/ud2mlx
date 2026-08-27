@@ -1,0 +1,21 @@
+[1/6] Qwen3.8-27B-UD-Q4_K_M.gguf: 866 tensors
+OK: qwen35 arch, vocab 248320, 866 tensors
+[2/6] using HF/fp16 input dir grid-gptq-q4 (no dequant; tokenizer from there)
+source-quant bits mapped for 498 modules
+[4/6] recipe: source-quants
+[5/6] mlx_lm.convert -> mlx-Qwen3.8-27B-UD-Q4_K_M-gptq
+[INFO] Loading
+[INFO] Using dtype: bfloat16
+[INFO] Quantizing
+[INFO] Quantized model with 4.869 bits per weight.
+[6/6] summary
+
+Done: mlx-Qwen3.8-27B-UD-Q4_K_M-gptq  (15.2 GB, 5.17 avg bits on 498 quantized tensors)
+Bit distribution: {3: 11, 4: 228, 5: 131, 6: 24, 8: 104}
+Load in oMLX by adding the local folder.
+32768 tokens -> 64 windows of 512
+  16/64 running ppl: 7.2747
+  32/64 running ppl: 7.2912
+  48/64 running ppl: 8.1686
+  64/64 running ppl: 8.7883
+FINAL: PPL = 8.7883 over 32704 tokens

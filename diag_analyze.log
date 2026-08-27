@@ -1,0 +1,10 @@
+
+== model.layers.16.mlp.gate_proj  bits=2  shape=(17408, 5120)  H_b: max-diag 31.6, mean-eig 0.132  (n=8192 samples vs I=5120 dims)
+  imatrix            hess-in-sample 0.0003 | hess-HOLDOUT 0.0003 | rmse 0.00420
+  gptq_Htr(4x512)    hess-in-sample 0.0006 | hess-HOLDOUT 0.0007 | rmse 0.00814
+  gptq_Ha(16x512)    hess-in-sample 0.0003 | hess-HOLDOUT 0.0003 | rmse 0.00955
+
+== model.layers.16.mlp.down_proj  bits=2  shape=(5120, 17408)  H_b: max-diag 0.1, mean-eig 0.003  (n=8192 samples vs I=17408 dims)
+  imatrix            hess-in-sample 0.0000 | hess-HOLDOUT 0.0000 | rmse 0.00411
+  gptq_Htr(4x512)    hess-in-sample 0.0000 | hess-HOLDOUT 0.0000 | rmse 0.00667
+  gptq_Ha(16x512)    hess-in-sample 0.0000 | hess-HOLDOUT 0.0000 | rmse 0.00785

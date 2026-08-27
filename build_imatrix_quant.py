@@ -31,9 +31,9 @@ SCALE_FACTORS = np.geomspace(0.55, 1.45, 19).tolist()
 SYM_FACTORS = np.geomspace(0.8, 1.3, 13).tolist()
 
 
-def build_maps():
+def build_maps(gguf_path: str | None = None):
     # bits per hf weight (from GGUF quant types)
-    reader = GGUFReader(GGUF_PATH, "r")
+    reader = GGUFReader(gguf_path or GGUF_PATH, "r")
     bits_by_hf = {}
     for t in reader.tensors:
         hf = map_name(t.name)
