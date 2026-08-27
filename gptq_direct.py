@@ -73,11 +73,16 @@ def gptq_direct(W, H, bits, damp, c):
     G = I // GROUP_SIZE
     qmax = (1 << bits) - 1
 
-    Hd = H + np.eye(I, dtype=np.float32) * damp * float(np.trace(H)) / I
+    Hd = H.copy()
+    Hd.flat[::I + 1] += damp * float(np.trace(Hd)) / I
     with mx.stream(mx.cpu):
         Lm = mx.linalg.cholesky(mx.array(Hd))
+        del Hd
         Li = mx.linalg.solve_triangular(Lm, mx.eye(I), upper=False)
-        Hinv = np.asarray(mx.transpose(Li) @ Li)
+        del Lm
+        Hinv = np.asarray(mx.transpose(Li) @ Li, dtype=np.float32)
+        del Li
+    mx.clear_cache()
 
     c2 = c.reshape(G, GROUP_SIZE).astype(np.float32)
     CH = 2048
@@ -176,15 +181,18 @@ def main():
             iwf = hf + ".weight"
             if iwf in imp_by_hf:
                 c = imp_by_hf[iwf] / counts_by_hf[iwf]
-            else:
-                c = np.full(I, 1.0 / I)
             codes, s_full, b_full = gptq_direct(W, H, bits, args.damp, c)
+            del H, W
+            mx.clear_cache()
             newd[newk] = pack_codes(codes, O, I, bits)
             prefix = newk[:-len(".weight")]
             newd[f"{prefix}.scales"] = mx.array(s_full).astype(mx.bfloat16)
             newd[f"{prefix}.biases"] = mx.array(b_full).astype(mx.bfloat16)
             n_q_total += 1
         if not args.only:
+            if not dst.parent.exists():
+                print(f"WARN {dst.parent.name} missing -> recreating", flush=True)
+                out_dir.mkdir(parents=True, exist_ok=True)
             mx.save_safetensors(str(dst), newd)
             print(f"wrote {sn}: {n_q_total} cumulative "
                   f"({time.time()-t_shard:.0f}s)", flush=True)
