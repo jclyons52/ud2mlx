@@ -18,7 +18,16 @@ results: `unsloth-mlx-quant.md` (sections 13–16).
 | MLX GPTQ, 4×512-calib Hessians | Q4 map | 8.788 | rank-deficient Hessian overfit; redo at ≥128×512 pending |
 | MLX imatrix-weighted via bf16-grid + convert | Q4_K_M | 7.970 | prior best for the Q4 family (section 16.2) |
 
+## Published models
+
+| Model | PPL | HF repo |
+|---|---:|---|
+| UD-Q3_K_XL GPTQ-direct | **8.090** | [jclyons52/Qwen3.8-27B-UD-Q3_K_XL-MLX-gptq-direct](https://huggingface.co/jclyons52/Qwen3.8-27B-UD-Q3_K_XL-MLX-gptq-direct) |
+| UD-Q3_K_XL imatrix-direct | 8.136 | [jclyons52/Qwen3.8-27B-UD-Q3_K_XL-MLX-imatrix-direct](https://huggingface.co/jclyons52/Qwen3.8-27B-UD-Q3_K_XL-MLX-imatrix-direct) |
+| UD-Q2_K_XL imatrix-direct | 9.133 | [jclyons52/Qwen3.8-27B-UD-Q2_K_XL-MLX-imatrix-direct](https://huggingface.co/jclyons52/Qwen3.8-27B-UD-Q2_K_XL-MLX-imatrix-direct) |
+
 ## Quick start — build a quant
+
 
 Install: `uv pip install -e .` (provides the `ud2mlx` command).
 
