@@ -73,6 +73,7 @@ def gptq_direct(W, H, bits, damp, c):
     G = I // GROUP_SIZE
     qmax = (1 << bits) - 1
 
+    t0 = time.time()
     Hd = H.copy()
     Hd.flat[::I + 1] += damp * float(np.trace(Hd)) / I
     with mx.stream(mx.cpu):
@@ -83,24 +84,27 @@ def gptq_direct(W, H, bits, damp, c):
         Hinv = np.asarray(mx.transpose(Li) @ Li, dtype=np.float32)
         del Li
     mx.clear_cache()
-
+    print(f"  hinv {time.time()-t0:.1f}s", flush=True)
     c2 = c.reshape(G, GROUP_SIZE).astype(np.float32)
     CH = 2048
     s_full = np.empty((O, G), dtype=np.float32)
     b_full = np.empty((O, G), dtype=np.float32)
-    codes = np.zeros((O, I), dtype=np.uint8)
     for r0 in range(0, O, CH):
         r1 = min(r0 + CH, O)
         s_r, b_r = choose_params(W[r0:r1].reshape(r1 - r0, G, GROUP_SIZE),
                                  c2, bits)
         s_full[r0:r1] = s_r
         b_full[r0:r1] = b_r
+    print(f"  params {time.time()-t0:.1f}s", flush=True)
+    codes = np.zeros((O, I), dtype=np.uint8)
+
 
     def col_params(j):
         g = j // GROUP_SIZE
         return s_full[:, g].copy(), b_full[:, g]
 
     Wm = W.copy()
+    t1 = time.time()
     for c0 in range(0, I, BLOCK):
         c1 = min(c0 + BLOCK, I)
         nblk = c1 - c0
@@ -125,6 +129,7 @@ def gptq_direct(W, H, bits, damp, c):
         if c1 < I:
             corr = E @ Hinv[c0:c1, c1:]
             Wm[:, c1:] -= corr
+    print(f"  sweep {time.time()-t1:.1f}s", flush=True)
 
     return codes.astype(np.uint8), s_full, b_full
 
@@ -161,6 +166,8 @@ def main():
         d = mx.load(str(src_dir / sn))
         newd = {}
         for key, arr in d.items():
+            if args.only and args.only not in key:
+                continue
             newk, hf = transform_key(key)
             if hf is None or hf not in bits_by_hf or arr.ndim != 2:
                 if not args.only:
@@ -173,6 +180,8 @@ def main():
                     print(f"  NOTE {key}: no Hessian -> passthrough bf16")
                     newd[newk] = arr
                 continue
+            if args.only:
+                continue
             H = np.load(hes_dir / fname).astype(np.float32)
             W = np.asarray(arr.astype(mx.float32), dtype=np.float32)
             assert H.shape == (W.shape[1], W.shape[1]), \
@@ -181,6 +190,8 @@ def main():
             iwf = hf + ".weight"
             if iwf in imp_by_hf:
                 c = imp_by_hf[iwf] / counts_by_hf[iwf]
+            else:
+                c = np.full(I, 1.0 / I)
             codes, s_full, b_full = gptq_direct(W, H, bits, args.damp, c)
             del H, W
             mx.clear_cache()
