@@ -1,3 +1,23 @@
+# RESUME NOTES — ud2mlx session 2026-08-28 (GPTQ-direct wins)
+
+## TL;DR (2026-08-28)
+
+- **GPTQ with real 128×512 Hessians + direct emission is the new best MLX
+  Q3: PPL 8.090** (imatrix-direct 8.136, RTN 8.169, GGUF ceiling 6.896).
+  `gptq_direct.py`: sequential error feedback, per-GROUP affine fixed
+  before feedback (importance-weighted candidate search with margin
+  factors), zero re-binning. Hessians: `capture_hessians.py --seq 128`
+  → `hesseans-128x512/` (115 GB, keep for re-runs).
+- embed_tokens/lm_head lack block-input Hessians → RTN with the same
+  affine search (uniform c). If chasing the last 0.05 ppl, derive embedding
+  Hessians from token counts and lm_head H from the last block output.
+- Build recipe: run `gptq_direct.py --gguf ./Qwen3.8-27B-UD-Q3_K_XL.gguf
+  --out ./mlx-...-gptq-direct` (~75 min, 6.6 GB peak RSS). Resume-skip per
+  shard works — delete only the shards you want rebuilt.
+- Details in `unsloth-mlx-quant.md` §17.4.
+
+---
+
 # RESUME NOTES — ud2mlx session 2026-08-27 (part 2: direct emission)
 
 ## TL;DR
@@ -27,7 +47,8 @@
 |---|---|---:|
 | GGUF llama.cpp | UD-Q2_K_XL | 7.180 |
 | GGUF llama.cpp | UD-Q3_K_XL | 6.896 |
-| **MLX direct imatrix** | Q3_K_XL | **8.136** |
+| **MLX GPTQ-direct 128×512** | Q3_K_XL | **8.090** |
+| MLX direct imatrix | Q3_K_XL | 8.136 |
 | MLX plain RTN | Q3_K_XL | 8.169 |
 | MLX direct imatrix | Q2_K_XL | 9.133 |
 | MLX grid+convert imatrix | Q3_K_XL | 8.399 |

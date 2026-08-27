@@ -663,3 +663,37 @@ tokens and re-run GPTQ with damping + direct emission; (b) sub-Q3 maps via
 the same direct pipeline (UD-Q2_K_XL map downloaded, 2.650 bpw, 261 IQ
 modules we approximate with affine grids); (c) IQ-codebook support would
 need custom dequant kernels — untouched for now.
+
+### 17.4 GPTQ-direct with real 128×512 Hessians: best MLX Q3 (2026-08-28)
+
+(a) executed. `capture_hessians.py --seq 128` recaptured all block-input
+Hessians on 128×512 = 65,536 calib tokens (H= A^T A / n, 496 weights,
+~115 GB on disk, ~65 min wall). `gptq_direct.py` then runs sequential
+error-feedback GPTQ and emits final MLX weights directly — per-GROUP
+affine (s,b) fixed before feedback via importance-weighted candidate
+search with margin factors (headroom so feedback drift stays in-grid);
+zero re-binning by construction. embed_tokens/lm_head have no block-input
+Hessian → RTN with the same affine search (uniform importance).
+
+| Path | PPL | Notes |
+|---|---:|---|
+| GGUF UD-Q3_K_XL in llama.cpp | 6.896 | ceiling |
+| **MLX GPTQ-direct 128×512 Q3** | **8.090** | best MLX Q3 |
+| MLX direct imatrix-weighted Q3 | 8.136 | |
+| MLX plain RTN Q3 | 8.169 | |
+| MLX GPTQ 4×512 Hessians Q4 | 8.788 | rank-deficiency overfit (17.1) |
+
+GPTQ vs imatrix-only gain is modest (+0.046 ppl) because the Q3 map's
+information is already in the unsloth imatrix weighting; the Hessian adds
+cross-column compensation. Window trajectory: 6.41/6.65/7.50/8.09 at
+16/32/48/64 windows — same late-window drift as all MLX builds.
+
+Build: ~75 min single process, ~6.6 GB peak RSS, output 14 GB.
+Runtime cost at inference is identical to the imatrix-direct build
+(same packed layout, group size 64).
+
+Remaining gap to GGUF (1.19 ppl) sources: (i) IQ-codebook modules
+approximated by affine grids (biggest at ≤3 bits), (ii) lora-A/B-style
+fine-tuning absent, (iii) per-group uniform grids vs true nonuniform
+codebooks. Next levers unchanged: sub-Q3 maps through this pipeline;
+IQ kernels only if we choose to write custom Metal dequant.

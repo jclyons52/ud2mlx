@@ -10,7 +10,8 @@ results: `unsloth-mlx-quant.md` (sections 13–16).
 |---|---|---:|---|
 | GGUF in llama.cpp | Q3_K_XL | 6.896 | reference ceiling |
 | GGUF in llama.cpp | Q2_K_XL | 7.180 | reference ceiling |
-| **MLX direct imatrix-weighted** | Q3_K_XL | **8.136** | `direct_quantize.py` — best MLX Q3 |
+| **MLX GPTQ-direct, 128×512 Hessians** | Q3_K_XL | **8.090** | `gptq_direct.py` — best MLX Q3; embed/lm_head RTN |
+| MLX direct imatrix-weighted | Q3_K_XL | 8.136 | `direct_quantize.py` |
 | MLX plain RTN | Q3_K_XL | 8.169 | where we started |
 | MLX direct imatrix-weighted | Q2_K_XL | 9.133 | affine grid vs IQ codebooks; gap widens at low bits |
 | MLX imatrix-weighted via bf16-grid + convert | Q3_K_XL | 8.399 | convert round-trip destroys low-bit gains; see section 17 |
