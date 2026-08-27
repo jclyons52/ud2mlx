@@ -11,3 +11,5 @@ wikitext-2/
 diag-hess/
 debug_capture*.py
 debug_note.py
+grid-*/
+hesseans-*/

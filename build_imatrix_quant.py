@@ -58,7 +58,7 @@ def build_maps(gguf_path: str | None = None):
     return bits_by_hf, imp_by_hf, counts_by_hf
 
 
-def weighted_quantize(W_bf16, bits, c):
+def weighted_quantize(W_bf16, bits, c, return_params=False):
     """Return dequantized grid W_fake (bf16) via importance-weighted search.
 
     Processes row-chunks with explicit mx.eval to bound memory (the naive
@@ -71,6 +71,7 @@ def weighted_quantize(W_bf16, bits, c):
     cg = mx.array(c.reshape(G, GROUP_SIZE), dtype=mx.float32)  # (G,64)
 
     out = mx.zeros((O, I), dtype=mx.bfloat16)
+    params = []
     CHUNK = 2048
     for r0 in range(0, O, CHUNK):
         r1 = min(r0 + CHUNK, O)
@@ -108,12 +109,29 @@ def weighted_quantize(W_bf16, bits, c):
         mx.eval(best_err, best_s, best_b, best_q)
         rec = best_q * best_s[..., None] + best_b[..., None]
         out[r0:r1] = rec.reshape(r1 - r0, I).astype(mx.bfloat16)
-        mx.eval(out[r0:r1])
+        params.append((best_q.astype(mx.uint8),
+                       best_s.astype(mx.bfloat16),
+                       best_b.astype(mx.bfloat16)))
+        mx.eval(out[r0:r1], *params[-1])
+    if return_params:
+        return out, params
     return out
 
 
 def main():
-    bits_by_hf, imp_by_hf, counts_by_hf = build_maps()
+    import argparse
+
+    global GRID_DIR, IMATRIX_PATH
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--gguf", default=GGUF_PATH,
+                    help="bit-map source GGUF (default: %(default)s)")
+    ap.add_argument("--imatrix", default=IMATRIX_PATH)
+    ap.add_argument("--out", default=str(GRID_DIR))
+    args = ap.parse_args()
+
+    IMATRIX_PATH = args.imatrix
+    GRID_DIR = Path(args.out)
+    bits_by_hf, imp_by_hf, counts_by_hf = build_maps(args.gguf)
     print(f"bits map: {len(bits_by_hf)} weights; imatrix: {len(imp_by_hf)} weights")
 
     shard_names = sorted(p.name for p in SRC_DIR.glob("model-*.safetensors"))

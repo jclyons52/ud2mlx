@@ -1,153 +1,91 @@
-# RESUME NOTES — ud2mlx GPTQ/v3.0 session (2026-08-27)
+# RESUME NOTES — ud2mlx session 2026-08-27 (part 2: direct emission)
 
 ## TL;DR
 
-- **GPTQ (real activation Hessians) is currently a WASH-TO-LOSS, not a win.**
-  Full-model Q4 build measured **PPL 8.788** vs imatrix-weighted Q4 **7.970**
-  and plain-RTN Q3 8.169. Root cause identified: the Hessians were captured on
-  only **4×512 = 2048 tokens**, which is rank-deficient for inputs up to
-  I=17408 (rank ≤ 2048). GPTQ error feedback then amplifies the damped
-  null-space noise → the in-sample "−60% hess-loss" was mostly overfitting.
-- **Q3-GPTQ finished 2026-08-27: PPL 38.64 — a broken build**, far worse
-  than the expected 8.3–8.8 (and the Q4 8.788). Something in the Q3
-  grid build/convert failed silently; needs diagnosis. The MLX output
-  `mlx-Qwen3.8-27B-UD-Q3_K_XL-gptq/` + `q3_convert_eval.log` are the only
-  record (grid deleted, see D).
-- **The proven, shippable v3.0 improvement is the imatrix-weighted Q3 build**
-  (Q4 analogue recovered 0.20 ppl: 8.169 → 7.970). It is **NOT built yet for
-  the Q3_K_XL map** — that is the top resume task.
-- One real bug was found and fixed this session: `gptq_run.py` accepted
-  `--gguf` but `build_maps()` silently used the **hardcoded Q4_K_M bit map**.
-  Fixed (`build_maps(gguf_path=...)`); the first `grid-gptq` was therefore
-  built on the wrong (Q4) map and is preserved as `grid-gptq-q4/`.
+- **Root cause of both earlier regressions found: the bf16-grid →
+  `mlx_lm.convert` hop is NOT lossless.** Round-trip rel-RMSE: ~0.29 @2-bit,
+  ~0.16 @3-bit, ~0.085 @4-bit (the converter discards our per-group
+  scale/bias pairs and re-derives its own symmetric min/max scales). At
+  ≤3 bits this outweighs the imatrix-weighting gain entirely.
+- **New tool `direct_quantize.py`** emits final MLX weights (packed uint32
+  codes + bf16 scales/biases) straight from the weighted-affine search —
+  no grid, no convert. Codes verified bit-exact by unpacking round-trip.
+- **Q3 result: PPL 8.136** (was 8.169 RTN / 8.399 converted-path). Best
+  MLX Q3 yet; early-window trajectory best ever seen (w16 6.385).
+- **Q2 result (UD-Q2_K_XL map, 2.65 bpw): PPL 9.133 vs GGUF ceiling 7.180.**
+  The Q2 gap (+1.95) > Q3 gap (+1.24): at low bits unsloth's non-linear IQ
+  codebooks are the remaining structural difference, not search quality.
+- The 38.64 "broken" Q3-GPTQ was NOT structurally broken: forensics showed
+  no NaNs/shape/recipe anomalies, per-tensor errors only 1.00–1.25× RTN;
+  "3.952 bpw / 4.42 avg bits" summary lines are converter boilerplate (a
+  healthy imatrix build prints identical values). It's calibration-starved
+  error compounding through 64 hybrid layers.
 
-## Build / result status
+## Results (canonical harness: mlx_seq_ppl.py on wikitext first-32k)
 
-| Model dir | Map | Method | PPL (32k seq) | Size | Notes |
-|---|---|---|---:|---:|---|
-| `Qwen3.8-27B-UD-Q3_K_XL.gguf` | v3.0 3-bit | llama.cpp | **6.896** | 12.2 GB | reference ceiling |
-| `mlx-Qwen3.8-27B-UD-Q3_K_XL` | v3.0 3-bit | RTN | **8.169** | ~11 GB | **shippable v3.0 (current best MLX)** |
-| `mlx-Qwen3.8-27B-UD-Q4_K_M` | 2.0 4-bit | RTN | (8.169 is the Q3 num; Q4-RTN same-harness never recorded) | — | |
-| `mlx-Qwen3.8-27B-UD-Q4_K_M-imatrix` | 2.0 4-bit | imatrix-weighted | **7.970** | ~15 GB | best MLX so far (Q4 family) |
-| `mlx-Qwen3.8-27B-UD-Q4_K_M-gptq` | 2.0 4-bit | **GPTQ (4×512 H)** | **8.788** | 15.2 GB | **regression — do not ship**; kept for reference |
-| `mlx-Qwen3.8-27B-UD-Q3_K_XL-gptq` | v3.0 3-bit | **GPTQ (4×512 H)** | **38.644** | 12.4 GB | **broken build** — far worse than expected; do not ship |
-| (not built) `mlx-...-Q3_K_XL-imatrix` | v3.0 3-bit | imatrix-weighted | expect ~7.9–8.0 | ~11 GB | **the real v3.0 upgrade** |
+| build | map | PPL |
+|---|---|---:|
+| GGUF llama.cpp | UD-Q2_K_XL | 7.180 |
+| GGUF llama.cpp | UD-Q3_K_XL | 6.896 |
+| **MLX direct imatrix** | Q3_K_XL | **8.136** |
+| MLX plain RTN | Q3_K_XL | 8.169 |
+| MLX direct imatrix | Q2_K_XL | 9.133 |
+| MLX grid+convert imatrix | Q3_K_XL | 8.399 |
+| MLX GPTQ (4×512 H) | Q4_K_M | 8.788 |
+| MLX imatrix grid+convert | Q4_K_M | 7.970 |
 
-Grids (bf16 intermediates): `grid-gptq-q4/` + `grid-gptq-q3/` both complete —
-**deleted 2026-08-27** (user-approved; regenerable from a fresh Hessian
-capture via `gptq_run.py`). Hessians `hesseans-test/` (117 GB, 4×512, seed
-123 — too little calibration data) — **deleted 2026-08-27** (recapture is
-minutes, not hours). Diagnostic captures `diag-hess/{A,B}/` (16×512, seeds
-777/888, 2 tensors) kept on disk; gitignored.
+Model dirs: `mlx-Qwen3.8-27B-UD-Q{2,3}_K_XL-imatrix-direct/`.
+Map source GGUFs in repo root (`UD-Q2_K_XL.gguf` downloaded this session).
+Intermediates: `grid-q3-imatrix/` (~50 GB bf16 grid, deletable — direct
+path no longer needs grids).
 
-## What was done this session
+## Gotchas learned this session
 
-1. Audited repo; confirmed last session left `grid-gptq` at 17/18 shards
-   (shard 18 = 0 bytes, run killed at the end).
-2. Verified the final MLX quantizer semantics: `mx.quantize` "affine" is
-   **per-group SYMMETRIC** (`scale = amax/2^bits, bias = -2^bits-1·scale`…
-   precisely: 3-bit → `s = amax/4, b = -4s`, 8 codes). Measured the
-   re-binning error of per-column-scale grids through this: +7.5% RMSE
-   (3-bit) — acceptable, not the main issue.
-3. Finished shard 18 of the Q4 grid (0 GPTQ weights = MTP/embed/lm_head
-   passthrough — correct). Renamed dir → `grid-gptq-q4/`.
-4. **Found + fixed the bits-map wiring bug** (see TL;DR).
-5. Built + measured Q4-GPTQ end-to-end: 8.788 (regression, table above).
-6. Built the Q3-map GPTQ grid (13/18 at cutoff) with the fixed wiring;
-   watcher `/tmp/q3_watch.sh` auto-runs convert+eval when 18/18 land
-   (log: `q3_convert_eval.log`).
-7. Ran the rank-deficiency diagnostic (`diag_hess.py`, `diag_analyze.py`,
-   `diag_analyze.log`) — results below.
-8. Q3 grid hit 18/18; the watcher auto-ran convert+eval
-   (`q3_convert_eval.log`): **PPL 38.64** — broken build (see table/TL;DR).
-9. Committed the session (code fixes, v2 + equiv test, diag scripts/logs,
-   this file); deleted `hesseans-test/` + both grids (~221 GB, disk
-   90 → 393 GB free); gitignored `debug_*` scratch + `diag-hess/`.
+- MLX packs codes CONTIGUOUSLY across uint32 words (code i occupies row bits
+  [i·bits, i·bits+bits), LSB-first); there are NOT per-word lanes. At
+  non-pow2 bits fields cross word boundaries. Scales/biases are bf16 now
+  (not fp32 as older notes say), shape (O, I/gs).
+- lm_head has NO imatrix entry → uniform weighting; embed_tokens HAS one.
+- MLX configs list every quantized module under `quantization` overrides
+  ("language_model.model.layers.X...", plus "language_model.lm_head",
+  "language_model.model.embed_tokens"); no .bits sidecar tensors on disk.
+- hub process names reuse log buffers across restarts — a stale traceback in
+  a restarted process's log can be from the previous instance.
+- `convert_gguf_to_mlx.py --match-source-quants` quantizes embed/lm_head too;
+  weights for those came out of the bf16 base before, now come from the
+  searcher (uniform weighting for lm_head).
 
-## Diagnostic result (why GPTQ lost) — `diag_analyze.log`
+## RESUME PLAN (priority order)
 
-L16 tensors, Q3 bits (2-bit both), H_a = 16×512 seed 777, H_b = 16×512
-seed 888 (disjoint = holdout), H_tr = the 4×512 the production build used:
+### A. GPTQ redo with real calibration + direct emission (running start)
+Hessians recapturing NOW into `hesseans-128x512/` (128×512 = 65k tokens,
+seed default). When done:
+1. Extend `gptq_run.py`: after sequential feedback, emit packed codes +
+   scales/biases via `direct_quantize.pack_codes` + `transform_key`
+   directly into an MLX model dir (no grid!). Inside the loop you may use
+   asymmetric affine primitives — MLX kernels accept arbitrary (s,b).
+2. Damping sweep {0.01, 0.05}; keep eigen-truncation in reserve if H still
+   rank-deficient for I=17408 tensors (n=65k > 17408 → full rank, should be
+   fine).
+3. Gate on holdout panel (`diag_gptq_vs_rtn.py` extended to score candidates
+   against held-out H), then full-PPL A/B vs 8.136.
 
-```
-gate_proj (I=5120):  imatrix hess-holdout 0.0003 | gptq_Htr 0.0007 (2.3x WORSE) | gptq_Ha 0.0003 (≈imatrix)
-down_proj (I=17408): imatrix best; gptq_Ha ≈ imatrix, gptq_Htr worse
-```
+### B. Sub-Q3 depth exploration (needs decision)
+Q2_K_XL-map pipeline works end-to-end; quality limited by affine-vs-IQ at
+2-bit. Options in ascending effort:
+1. Hybrid map engineering: take the Q2 map but bump the most-sensitive
+   IQ2_XXS modules to 3–4 bit to fit ~10 GB budget (cheap, marginal gain).
+2. **E8-lattice codebook emulation**: store codebooks as LUT -> but MLX
+   affine kernels can't evaluate arbitrary LUTs without custom Metal
+   kernels or a dequant-sim layer. This is README roadmap item 4.
+3. Accept the plateau: unsloth's sub-3-bit lead comes from i-quants; only
+   worth chasing if the deployment needs <11 GB.
 
-Interpretation: with 4×512 calib, GPTQ **overfits the noisy Hessian**
-(2.3× worse on held-out). With 16×512, GPTQ is **neutral** (≈ imatrix,
-not better). The single-tensor in-sample "−60%" never survived holdout.
-Note GPTQ's RMSE is ~2× imatrix's — it intentionally spends budget on
-Hessian-irrelevant directions; on a rank-deficient H those "irrelevant"
-directions include real ones.
+### C. Housekeeping (do at next commit)
+- Delete `grid-q3-imatrix/` (~50 GB) once A ships.
+- Section-17 style doc update for the Q2/GGUF-ceiling numbers (README done).
 
-## RESUME PLAN (in priority order)
-
-### A. Q3-GPTQ data point — DONE 2026-08-27: **38.64, broken build**
-Far worse than the expected 8.3–8.8 (and the Q4 8.788): this is not the
-rank-deficiency regression pattern, the Q3 grid/convert is simply wrong
-somewhere (the bits-map fix WAS in for this build — see the 4.42-avg-bit
-summary in `q3_convert_eval.log` vs the 3.952 the quantizer reported).
-Diagnose next: re-capture a few Hessians, rebuild one grid shard, dequant
-spot-check against the gguf. `grid-gptq-q3/` is deleted; the MLX output is
-kept as the record.
-
-### B. Build the shippable v3.0: imatrix-weighted Q3  (~2–3 h, CPU)
-1. `.venv/bin/python build_imatrix_quant.py --out ./grid-q3-imatrix`
-   **NOTE: `build_imatrix_quant.py` still hardcodes `GGUF_PATH = Q4_K_M`
-   and `--gguf`/`--out` aren't wired for the Q3 map** — either edit the two
-   module constants (`GGUF_PATH`, `GRID_DIR`) or add args; bits must come
-   from `Qwen3.8-27B-UD-Q3_K_XL.gguf`. (~2 h; per-shard ~5 min.)
-2. Convert + eval:
-   `convert_gguf_to_mlx.py --gguf ./Qwen3.8-27B-UD-Q3_K_XL.gguf
-   --match-source-quants --hf-path ./grid-q3-imatrix --mlx-out
-   mlx-Qwen3.8-27B-UD-Q3_K_XL-imatrix` then `mlx_seq_ppl.py ...`.
-   Expect ~7.9–8.0 (Q4 analogue gained 0.20). **This is the deliverable**
-   for "finishing the v3.0 MLX build" if GPTQ improvements (C) don't beat it.
-
-### C. Make GPTQ actually win (the real research step, ~half day)
-In ascending effort:
-1. **Recapture full Hessians at 16×512** (8192 tokens, ~16 min):
-   `.venv/bin/python capture_hessians.py --n-seq 16 --seq-len 512
-   --out ./hesseans-16k` (`hesseans-test/` already deleted 2026-08-27;
-   393 GB free as of then — the recapture is affordable). Consider 32×512
-   for the 17408-dim tensors (n=16384 ≈ I; rank still < I but ~half).
-2. **Tune damping / rank-truncation in `gptq_grid`**: with n < I the
-   uniform damp (0.01·mean-eig) lets null-space noise through. Try
-   damp ∈ {0.05, 0.1} and/or eigen-decompose H, zero out the bottom
-   (1 − n·γ/I) eigenspace, invert the rest. Gate on `diag_analyze.py`
-   (extend it: score against H_b; win bar = beat imatrix on holdout hess-loss
-   on a panel of ~8 tensors, esp. the 2-bit ones).
-3. **Group-scale grid variant**: replace per-column scales with per-64-group
-   symmetric `s = amax_group/4` (matches the final quantizer exactly →
-   kills the +7.5% re-binning; standard GPTQ formulation). Add as
-   `gptq_grid_group()`; A/B via the diag, then full build.
-4. Rebuild grid + convert + full PPL. Ship the winner.
-
-### D. Housekeeping (2026-08-27: mostly done)
-- **DONE** (user-approved, ahead of C): deleted `grid-gptq-q4/` (52 GB),
-  `grid-gptq-q3/` (52 GB), `hesseans-test/` (117 GB) — 221 GB freed
-  (disk 90 → 393 GB free). C will rebuild grids from `hesseans-16k`.
-- **DONE**: committed `gptq_run.py` (bits-map fix + v2),
-  `build_imatrix_quant.py`, README, this file, `diag_*.py`/`.sh` + logs,
-  `gptq_run_v1_slow.py`, `test_gptq_v2_equiv.py`; gitignored
-  `debug_capture*.py` / `debug_note.py` / `diag-hess/` (files kept on disk).
-- **TODO**: append the Q4-GPTQ regression + Q3 broken-build result as
-  **section 17** of `unsloth-mlx-quant.md` (README table already updated).
-
-## Gotchas (new, this session)
-- `build_maps()` in `build_imatrix_quant.py` hardcodes the Q4_K_M GGUF;
-  `gptq_run.py` now passes `gguf_path=args.gguf` — **any new consumer must
-  do the same** or it silently quantizes to the wrong bit map.
-- mlx "affine" = symmetric per-group grid; per-column-scale grids re-bin
-  through convert (+7.5% RMSE @3-bit, measured in `grid-gptq-q4` round-trip).
-- 2-bit: `half = 2`, codes −2..2; re-binning fraction similar.
-- Q3_K_XL map contains 2-bit tensors (IQ2_* → 2 in MLX) — 11 tensors at 3b,
-  most at 2–4b; final Q3 MLX size ~11 GB.
-- The fp16 base `./Qwen3.8-27B` is a VL checkpoint (`model.visual.*` present,
-  27 visual blocks) — passes through bf16 in all builds; GGUFs are text-only.
-  Keep the out-of-band visual in mind for anything beyond perplexity.
-- mlx `load()` of a 15 GB model takes several minutes (mmap); `mlx_seq_ppl`
-  prints nothing until load finishes — don't mistake it for a hang.
-- `mx.eval(x)` returns None; bf16 needs `.astype(mx.float32)` before
-  `np.asarray`.
+## Original gotchas (still true)
+See git history part 1 of these notes; key ones unchanged: per-shard chunked
+`mx.eval`, 15 GB loads look hung, `mx.eval(x)` returns None, checkpoint keys
+nest under language_model.*, no comparing ppl across harnesses.

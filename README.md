@@ -6,17 +6,16 @@ results: `unsloth-mlx-quant.md` (sections 13–16).
 
 ## Current status
 
-| Path | PPL (same 32k tokens) | Notes |
-|---|---:|---|
-| GGUF Q3_K_XL in llama.cpp | 6.896 | reference ceiling |
-| MLX plain RTN (Q3_K_XL map) | 8.169 | where we started |
-| MLX imatrix-weighted (Q4_K_M map) | **7.970** | `build_imatrix_quant.py` — best so far |
-| MLX GPTQ, 4×512-calib Hessians (Q4 map) | 8.788 | **regression** — rank-deficient Hessian overfit; see RESUME-NOTES.md |
-| MLX GPTQ, 4×512-calib Hessians (Q3_K_XL map) | 38.644 | **broken build** — needs diagnosis; see RESUME-NOTES.md |
-
-Gap to close vs GGUF: ~1.07 ppl after imatrix weighting (~1.27 before).
-GPTQ with 2048-token Hessians did NOT close it (it widened it); the fix is
-more calibration + damping/rank-truncation. Full status: `RESUME-NOTES.md`.
+| Path | Map | PPL (same 32k tokens) | Notes |
+|---|---|---:|---|
+| GGUF in llama.cpp | Q3_K_XL | 6.896 | reference ceiling |
+| GGUF in llama.cpp | Q2_K_XL | 7.180 | reference ceiling |
+| **MLX direct imatrix-weighted** | Q3_K_XL | **8.136** | `direct_quantize.py` — best MLX Q3 |
+| MLX plain RTN | Q3_K_XL | 8.169 | where we started |
+| MLX direct imatrix-weighted | Q2_K_XL | 9.133 | affine grid vs IQ codebooks; gap widens at low bits |
+| MLX imatrix-weighted via bf16-grid + convert | Q3_K_XL | 8.399 | convert round-trip destroys low-bit gains; see section 17 |
+| MLX GPTQ, 4×512-calib Hessians | Q4 map | 8.788 | rank-deficient Hessian overfit; redo at ≥128×512 pending |
+| MLX imatrix-weighted via bf16-grid + convert | Q4_K_M | 7.970 | prior best for the Q4 family (section 16.2) |
 
 ## Quick start — build a quant
 
@@ -43,29 +42,32 @@ llama-perplexity -m <SOME>.gguf -f wikitext-raw-first32k.txt --chunks 64 -ngl 99
 
 | Script | Purpose |
 |---|---|
+| `direct_quantize.py` | **preferred**: importance-weighted affine search → final MLX weights directly (no grid, no convert) |
 | `convert_gguf_to_mlx.py` | RTN convert; reads per-tensor bits from any qwen35 GGUF |
-| `build_imatrix_quant.py` | importance-weighted affine quant → bf16 grid checkpoint |
+| `build_imatrix_quant.py` | importance-weighted affine quant → bf16 grid checkpoint (superseded at ≤3 bits by direct emission) |
+| `diag_gptq_vs_rtn.py` | tensor-level forensics: per-module RMSE of builds vs bf16 base, imatrix-weighted |
+| `gptq_quantize.py` + `capture_hessians.py` | real-Hessian GPTQ scaffold (see below) |
 | `mlx_seq_ppl.py` | sequential-window ppl on an MLX model, llama.cpp-compatible math |
 | `dump_raw_first32k.py` | writes the canonical 32k-token eval file both runtimes score |
 | `dequant_gguf_to_hf.py` | GGUF→bf16 HF checkpoint (all 13 quant types), qwen35 name mapping |
 | `unsloth_mlx_quant.py` | static Dynamic-2.0 predicate (superseded by match-source-quants) |
 | `make_wikitext_txt.py` | jsonl→txt for llama-perplexity |
-| `awq_dynamic.py` | removed — AWQ route abandoned; its activation-capture idea lives on in the GPTQ TODO |
 
 ## GPTQ status (the next big step)
 
 `gptq_quantize.py` is a validated scaffold: `gptq_rows_full()` implements
 paper-accurate sequential GPTQ (verified against closed-form updates on small
-problems), but it needs a REAL activation Hessian to beat weighted-RTN. The
-unsloth imatrix is diagonal-only, which mathematically reduces to what we
-already have. To finish:
+problems), but it needs a REAL activation Hessian to beat weighted-RTN.
+Next iteration must also emit final MLX weights directly — the bf16-grid +
+convert hop destroys low-bit gains (section 17 of unsloth-mlx-quant.md).
+Steps when resuming:
 
-1. Capture per-linear activations A (run calib tokens through fp16 model;
-   the Catcher-module pattern works — was proven in the AWQ attempt).
-2. Accumulate H = AᵀA/n per weight (fp32; I=17408 → ~1.2 GB, chunk it).
-3. Feed H into gptq_rows_full, write grid, convert, measure.
-Validated upside on synthetic correlated data: ~25% Hessian-loss reduction
-vs per-column RTN (debug_gptq_min3.py).
+1. Recapture Hessians at ≥128×512 calib tokens (`capture_hessians.py
+   --n-seq 128 --seq-len 512`) — standard GPTQ practice is 65–131k tokens;
+   the previous 2048-token Hessians caused both regressions.
+2. Adapt `gptq_run.py` to emit packed codes/scales/biases via
+   `direct_quantize.pack_codes`, with damping ∈ {0.01, 0.05}.
+3. A/B against direct imatrix-weighted on a holdout panel, then full PPL.
 
 Eval-data files:
 - `wikitext-raw-first32k.txt` — first 64×512 tokens of valid split (canonical)

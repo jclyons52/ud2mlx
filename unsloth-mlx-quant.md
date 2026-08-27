@@ -589,3 +589,77 @@ Artifacts: `imatrix_unsloth.gguf`, `build_imatrix_quant.py`,
 `mlx-Qwen3.8-27B-UD-Q4_K_M-imatrix/` (the model).
 
 
+## 17. Direct emission: the convert round-trip was the hidden loss (2026-08-27)
+
+### 17.1 Q3-GPTQ "broken build" exonerated
+
+The 38.64-PPL Q3-GPTQ build had no structural fault. Tensor-level forensics
+(`diag_gptq_vs_rtn.py`) against the bf16 base, importance-weighted with the
+unsloth imatrix:
+
+- No NaNs/Infs; shapes, quantization recipes and bit distribution identical
+  to the RTN build; config/quantization dicts hash-equal.
+- Per-tensor W-RMSE of GPTQ vs RTN is uniformly only 1.00–1.25x worse
+  (worst: L0 down_proj +25%), across all bit tiers.
+- The suspicious "3.952 bpw / 4.42 avg bits" summary lines are boilerplate:
+  a healthy imatrix build prints byte-identical numbers.
+
+Conclusion: 38.64 = compounding of modest excess error from rank-deficient
+Hessians (2048 calib tokens) through 64 hybrid-attention layers; PPL sits on
+a cliff at this map (RTN already 8.17 vs 6.90 GGUF ceiling). Standard GPTQ
+calibration is 128–256 sequences x 512 tokens (65–131k); ours was 30–60x
+below that.
+
+### 17.2 The bf16-grid -> mlx_lm.convert hop is NOT lossless
+
+Measured round-trip (grid checkpoint vs final converted model):
+
+| bits | rel RMSE |
+|---|---:|
+| 2 | ~0.29 |
+| 3 | ~0.16 |
+| 4 | ~0.085 |
+
+The converter discards the searcher's per-group (scale, bias) pairs and
+re-derives its own symmetric scales by min/max RTN on the bf16 values,
+pushing every element off its searched grid point. Harmless at 4-bit+, but
+at 2–3 bits it outweighs the entire imatrix-weighting gain — which is why
+the converted Q3-imatrix build (8.399) was WORSE than plain RTN (8.169).
+
+### 17.3 direct_quantize.py: write final MLX weights directly
+
+`direct_quantize.py` emits packed uint32 codes + bf16 scales/biases straight
+from the weighted-affine search (same searcher, now returning params), with
+no intermediate grid and no converter. Code layout verified bit-exact via an
+unpacking unit test; residual deviation equals the fp32->bf16 cast of
+scales/biases, matching what native MLX builds store anyway.
+
+Results on the canonical 32k harness (`mlx_seq_ppl.py`, wikitext first-32k):
+
+| build | FINAL PPL | notes |
+|---|---:|---|
+| GGUF UD-Q3_K_XL in llama.cpp | 6.896 | ceiling |
+| **MLX direct imatrix-weighted Q3** | **8.136** | best MLX Q3 yet |
+| MLX plain RTN Q3 | 8.169 | |
+| MLX imatrix via bf16-grid + convert | 8.399 | converter destroyed weighting |
+| MLX GPTQ 4x512 Hessians Q3 | 38.644 | see 17.1 |
+
+Early-window trajectory also improved (w16: 6.385 vs 6.658 for the
+converted variant). Command:
+
+```bash
+.venv/bin/python direct_quantize.py --gguf ./<BITS-MAP>.gguf \
+    --out ./mlx-Qwen3.8-27B-UD-<NAME>-imatrix-direct
+# eval: .venv/bin/python mlx_seq_ppl.py <out> wikitext-raw-first32k.txt
+```
+
+Key-format notes: output mirrors mlx_lm.convert layout
+(language_model.model.*, text-only, no .bits sidecar tensors — all recipe
+info lives in config.json quantization overrides). lm_head gets uniform
+weighting (unsloth imatrix has no entry); embed_tokens does have one.
+
+Next levers, in expected-gain order: (a) recapture Hessians at >=128x512
+tokens and re-run GPTQ with damping + direct emission; (b) sub-Q3 maps via
+the same direct pipeline (UD-Q2_K_XL map downloaded, 2.650 bpw, 261 IQ
+modules we approximate with affine grids); (c) IQ-codebook support would
+need custom dequant kernels — untouched for now.
