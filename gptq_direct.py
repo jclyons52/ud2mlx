@@ -145,13 +145,11 @@ def main():
                     help="substring filter on keys (debug)")
 
     args = ap.parse_args()
-
     bits_by_hf, imp_by_hf, counts_by_hf = build_maps(gguf_path=args.gguf)
-    hes_dir = Path(args.hesseans)
-
     src_dir = Path(args.src)
     out_dir = Path(args.out)
-    assert not any(out_dir.glob("model-*.safetensors")), f"{out_dir} not empty"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    hes_dir = Path(args.hesseans)
 
     shard_names = sorted(p.name for p in src_dir.glob("model-*.safetensors"))
     print(f"{len(shard_names)} shards", flush=True)
