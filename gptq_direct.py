@@ -172,24 +172,41 @@ def main():
                     newd[newk] = arr
                 continue
             bits = bits_by_hf[hf]
-            fname = "H__" + hf.removesuffix(".weight").replace(".", "__") + ".npy"
-            if not (hes_dir / fname).exists():
-                if not args.only:
-                    print(f"  NOTE {key}: no Hessian -> passthrough bf16")
-                    newd[newk] = arr
-                continue
-            if args.only:
-                continue
-            H = np.load(hes_dir / fname).astype(np.float32)
             W = np.asarray(arr.astype(mx.float32), dtype=np.float32)
-            assert H.shape == (W.shape[1], W.shape[1]), \
-                (key, H.shape, W.shape)
             O, I = W.shape
             iwf = hf + ".weight"
             if iwf in imp_by_hf:
                 c = imp_by_hf[iwf] / counts_by_hf[iwf]
             else:
                 c = np.full(I, 1.0 / I)
+            fname = "H__" + hf.removesuffix(".weight").replace(".", "__") + ".npy"
+            if not (hes_dir / fname).exists():
+                # RTN fallback: same group-affine search, no feedback
+                print(f"  NOTE {key}: no Hessian -> RTN", flush=True)
+                Gg = I // GROUP_SIZE
+                s_full = np.empty((O, Gg), dtype=np.float32)
+                b_full = np.empty((O, Gg), dtype=np.float32)
+                c2 = c.reshape(Gg, GROUP_SIZE).astype(np.float32)
+                for r0 in range(0, O, 2048):
+                    r1 = min(r0 + 2048, O)
+                    s_r, b_r = choose_params(
+                        W[r0:r1].reshape(r1 - r0, Gg, GROUP_SIZE), c2, bits)
+                    s_full[r0:r1] = s_r
+                    b_full[r0:r1] = b_r
+                rep = np.repeat(np.arange(Gg), GROUP_SIZE)
+                codes = np.clip(np.round(
+                    (W - b_full[:, rep]) / s_full[:, rep]),
+                    0, (1 << bits) - 1).astype(np.uint8)
+                newd[newk] = pack_codes(codes, O, I, bits)
+                prefix = newk[:-len(".weight")]
+                newd[f"{prefix}.scales"] = mx.array(s_full).astype(mx.bfloat16)
+                newd[f"{prefix}.biases"] = mx.array(b_full).astype(mx.bfloat16)
+                n_q_total += 1
+                del W
+                mx.clear_cache()
+                continue
+            H = np.load(hes_dir / fname).astype(np.float32)
+            assert H.shape == (I, I), (key, H.shape, W.shape)
             codes, s_full, b_full = gptq_direct(W, H, bits, args.damp, c)
             del H, W
             mx.clear_cache()
