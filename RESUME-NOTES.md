@@ -110,3 +110,55 @@ Q2_K_XL-map pipeline works end-to-end; quality limited by affine-vs-IQ at
 See git history part 1 of these notes; key ones unchanged: per-shard chunked
 `mx.eval`, 15 GB loads look hung, `mx.eval(x)` returns None, checkpoint keys
 nest under language_model.*, no comparing ppl across harnesses.
+
+## 2026-08-28: Native IQ kernels in MLX (mlx-kquant adopted)
+
+**Kernel question answered: YES.** `mlx-kquant` (PyPI, MIT, C++/Metal ext for
+stock mlx) ships all 19 GGUF codecs (9 IQ incl. IQ1_M + 10 K-quants) with
+fused `quantized_matmul` (tensor-core prefill), `dequantize`, `load_gguf`
+(zero-copy mmap), mlx_lm loader patch, LoRA support.
+
+Validation performed this session:
+- Independently ported all 7 IQ decoders from llama.cpp C to numpy
+  (`iq_decode_np.py`) + validated bit-exact vs gguf-py on real tensors.
+- `kq.dequantize` fp32 == gguf-py == numpy ports, bit-exact, all 14 types
+  present in the Q2_K_XL GGUF.
+- `kq.quantized_matmul` == x @ dequant(w).T to bf16 accumulation noise;
+  skinny (N=48) paths and `KQuantEmbedding` also verified.
+
+New tooling:
+- `gguf_to_kquant.py`: GGUF -> kquant checkpoint (raw block passthrough,
+  zero-copy). Builds + loads + runs end to end.
+- `run_kq_ppl.py`: ppl eval via patch_mlx_lm_load.
+- `iq_metal.py`: hand-rolled mx.fast.metal_kernel IQ decoders (5/7 bit-exact;
+  superseded by mlx-kquant, kept as independent reference).
+
+**BLOCKER — conversion semantics, not kernels.** PPL of the kq build is
+~1180 (garbage) and, decisively, PPL of bit-exact GGUF-dequantized weights
+in plain bf16 mlx_lm is ALSO ~1010. So the GGUF->mlx_lm mapping for this
+arch is wrong. Proven findings (all vs local fp16 base):
+1. embed/ffn/lm_head/output_norm map correctly (cos 0.96-1.0 after quant noise).
+2. ALL linear_attn tensors are transformed in the GGUF:
+   - V-head grouped->tiled ROW reorder (see llama.cpp
+     conversion/qwen.py `_LinearAttentionVReorderBase`) on in_proj_qkv (v
+     segment), in_proj_z, in_proj_a/b, A_log/dt_bias; COLUMN reorder on
+     out_proj; conv1d v-channels. Permutation verified exactly on ssm_alpha
+     (q8_0): gguf row g = hf row (g%16)*3 + g//16, cos 1.0 per row.
+   - ssm_a stores A = -exp(A_log[hf-rows]) (verified max err 3e-4), NOT
+     A_log. Invertible: A_log = log(-A).
+   - in_proj_a/b rows are additionally PER-ROW RESCALED vs our local base
+     (ratios 0.59-1.76) at identical direction (per-row cos 1.0). Either a
+     further documented transform or our local base revision differs from
+     unsloth's source for these params. UNRESOLVED.
+3. Full-attention layers: presumed identity (not yet verified).
+
+Next steps (recommended order):
+1. Skip GGUF passthrough. Quantize DIRECTLY from the fp16 HF base with
+   kq.quantize (+ its imatrix module) using the unsloth bit-map recipe -
+   same "direct" methodology as our affine builds, now with native IQ
+   codecs and fused kernels. No conversion-spec reverse engineering.
+2. Or finish the passthrough: invert V-reorder (row perms are wire-level
+   safe; out_proj columns need dequant->perm->requant via kq.quantize),
+   convert A back to A_log, and resolve the in_proj_a/b rescale question
+   against the official HF release.
+3. Then: 32k PPL vs GGUF ceiling 7.180, tok/s benchmark, oMLX loader shim.
