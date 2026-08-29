@@ -1,0 +1,6 @@
+32768 tokens -> 64 windows of 512
+  16/64 running ppl: 20.0067
+  32/64 running ppl: 17.1136
+  48/64 running ppl: 16.4863
+  64/64 running ppl: 15.9049
+FINAL: PPL = 15.9049 over 32704 tokens
