@@ -187,8 +187,14 @@ def main():
                     arr = mx.astype(arr, mx.float32)
                 else:
                     raise ValueError(f"unhandled aux tensor {hf_name}")
-                tensors[key + ".weight"] = arr
-                rows.append((key + ".weight", int(arr.nbytes)))
+                # Final checkpoint key. For A_log/dt_bias the loader wants the
+                # bare module key (language_model.model.layers.N.linear_attn.A_log),
+                # not a ".weight" suffix. All other aux tensors end in .weight.
+                final_key = key + ".weight"
+                if hf_name.endswith(("A_log", "dt_bias")):
+                    final_key = key
+                tensors[final_key] = arr
+                rows.append((final_key, int(arr.nbytes)))
                 total_bytes += int(arr.nbytes)
                 stats["n_aux"] += 1
             else:
@@ -209,7 +215,7 @@ def main():
                 assert wq.nbytes == n_out * bpr, \
                     f"{hf_name}: {wq.nbytes} != {n_out}x{bpr}"
                 tensors[key + ".weight"] = wq.reshape(n_out, bpr)
-                tensors[key + ".scales"] = mx.zeros((1,), mx.uint8)
+                tensors[key + ".scales"] = mx.zeros((1,), mx.uint8)  # bare .scales (loader expects <m>.scales, not <m>.weight.scales)
                 rows.append((key + ".weight", int(wq.nbytes)))
                 rows.append((key + ".scales", 1))
                 per_tensor[key] = codec
