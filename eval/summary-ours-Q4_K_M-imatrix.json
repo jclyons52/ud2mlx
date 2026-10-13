@@ -1,0 +1,10 @@
+{
+  "tag": "ours-Q4_K_M-imatrix",
+  "model": "ours-Q4_K_M-imatrix",
+  "n": 24,
+  "correct": 23,
+  "acc": 0.958,
+  "tool_acc": 1.0,
+  "answer_acc": 0.875,
+  "parse_rate": 1.0
+}

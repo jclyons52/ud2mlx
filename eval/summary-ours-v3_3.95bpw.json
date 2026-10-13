@@ -1,0 +1,11 @@
+{
+  "model": "mlx-qwen3.8-27b-unsloth-v3",
+  "tag": "ours-v3_3.95bpw",
+  "tasks": 24,
+  "parsed": 24,
+  "correct": 24,
+  "accuracy": 1.0,
+  "tool_acc": 1.0,
+  "answer_acc": 1.0,
+  "mean_secs": 16.2
+}

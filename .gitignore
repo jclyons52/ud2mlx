@@ -18,3 +18,9 @@ mlx-Qwen3.8-27B-UD-Q3_K_XL-gptq-direct/
 gptq_direct_build.log
 upload_hf.sh
 *.egg-info/
+
+# build artifacts / large local dirs (added 2026-10-14)
+kq-direct-deq/
+.hermes/
+*.log
+diag_tensor_errors*.json

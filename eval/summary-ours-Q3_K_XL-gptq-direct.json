@@ -1,0 +1,10 @@
+{
+  "tag": "ours-Q3_K_XL-gptq-direct",
+  "model": "ours-Q3_K_XL-gptq-direct",
+  "n": 24,
+  "correct": 24,
+  "acc": 1.0,
+  "tool_acc": 1.0,
+  "answer_acc": 1.0,
+  "parse_rate": 1.0
+}

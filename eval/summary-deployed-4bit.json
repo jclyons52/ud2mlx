@@ -1,0 +1,11 @@
+{
+  "model": "Qwen3.8-27B-4bit",
+  "tag": "deployed-4bit",
+  "tasks": 24,
+  "parsed": 24,
+  "correct": 24,
+  "accuracy": 1.0,
+  "tool_acc": 1.0,
+  "answer_acc": 1.0,
+  "mean_secs": 15.5
+}

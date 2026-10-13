@@ -1,0 +1,10 @@
+{
+  "tag": "ours-Q2_K_XL-kq-direct",
+  "model": "ours-Q2_K_XL-kq-direct",
+  "n": 24,
+  "correct": 0,
+  "acc": 0.0,
+  "tool_acc": 0.0,
+  "answer_acc": 0.0,
+  "parse_rate": 0.0
+}
