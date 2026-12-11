@@ -76,6 +76,7 @@ scripting a cross-build comparison:
 | `summary-ours-Q4_K_M-imatrix.json` | `n`, `acc`, `parse_rate` | — |
 | `summary-ours-Q2_K_XL-kq-direct.json` | `n`, `acc`, `parse_rate` | `invalid`, `invalid_reason` |
 
-`run_eval.py` emits the third shape plus `truncated`/`no_output`/`retried`/
-`max_tok`; re-run a build through it before comparing numbers produced by
-different harnesses.
+`run_eval.py` emits the **first** shape (`tasks`/`parsed`/`correct`/`accuracy`/
+`tool_acc`/`answer_acc`/`parse_rate`) plus `truncated`/`no_output`/`retried`/
+`max_tok`/`mean_secs` — not `n`/`acc`. Re-run a build through it before
+comparing numbers produced by different harnesses.

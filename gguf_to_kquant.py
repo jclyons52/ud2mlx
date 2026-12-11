@@ -8,12 +8,16 @@ tensors in llama.cpp convention, and this script copies them verbatim:
   * `ssm_a` lands under `A_log` as A = -exp(A_log) in tiled V-head order, while
     the runtime applies exp(-exp(A_log)) and wants raw A_log in HF grouped order;
   * `dt_bias` and the conv1d v-channel segment stay in tiled head order;
-  * the V rows of `attn_qkv` / `attn_gate` and the input columns of `ssm_out`
+  * the rows of `attn_qkv`, `attn_gate`, `ssm_alpha` (in_proj_a) and
+    `ssm_beta` (in_proj_b), and the input columns of `ssm_out` (out_proj),
     are not unpermuted to HF grouped order.
-A checkpoint built here and loaded directly evaluates at ~4x10^5 PPL
-(RESUME-NOTES.md). Run fix_passthrough_linear_attn.py over it first, or use
-direct_kquant_q2.py, which quantizes the fp16 HF base directly and needs no
-post-fix. The banner printed by main() repeats this list.
+A checkpoint built here and loaded directly evaluates at ~4x10^5 PPL — and the
+passthrough path as a whole is dead: RESUME-NOTES.md records that even after
+fix_passthrough_linear_attn.py the build still measured ~400k, so use
+direct_kquant_q2.py (it quantizes the fp16 HF base directly and needs no
+post-fix). fix_passthrough_linear_attn.py is kept for reference only and
+hardcodes BUILD = ./mlx-Qwen3.8-27B-UD-Q2_K_XL-kq, so it patches that one
+directory, not an arbitrary --out.
 """
 import argparse
 import json
@@ -58,10 +62,11 @@ def main():
 GGUF linear-attention tensors are copied in llama.cpp convention:
   A_log   = -exp(A_log), tiled V-head order  (runtime wants raw log, grouped)
   dt_bias, conv1d v-channels               -> still tiled head order
-  attn_qkv / attn_gate V rows, ssm_out in-cols -> not unpermuted
-Run fix_passthrough_linear_attn.py over the output before loading, or use
-direct_kquant_q2.py (quantizes the HF base directly, no post-fix needed).
-An unfixed build measures ~4e5 PPL.
+  attn_qkv / attn_gate / ssm_alpha / ssm_beta rows and ssm_out in-cols
+                                           -> not unpermuted
+Use direct_kquant_q2.py instead (quantizes the HF base, no post-fix needed).
+fix_passthrough_linear_attn.py only patches ./mlx-Qwen3.8-27B-UD-Q2_K_XL-kq
+and that repaired build still measured ~4e5 PPL; the path is dead.
 """, flush=True)
     arrays, codecs, meta, shapes = kq.load_gguf(args.gguf, zero_copy=True)
     print(f'[1/4] gguf: {len(arrays)} tensors, {len(codecs)} quantized')
