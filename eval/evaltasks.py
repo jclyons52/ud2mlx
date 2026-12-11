@@ -12,6 +12,17 @@ Two suites, both objectively scorable, neither dependent on training-cutoff fact
   B. VERIFIABLE SHORT ANSWERS (8) — arithmetic / string / counting, single unambiguous
      answer. Catches quality loss that isn't a formatting failure.
 
+Scoring rules (they matter — the first version of this file got them wrong):
+
+  * answers are compared by EQUALITY against explicit candidates. A candidate is a
+    whole line of the reply or the whole reply, never a search inside prose:
+    "384" is a substring of "3840", "36" of "360", "3" of "at position 3", so a
+    substring test scores wrong answers as right.
+  * `parsed` means "an answer candidate was present", not "the string was
+    non-empty", so parse_rate measures something.
+  * tool arguments keep substring matching on purpose (t05 accepts "kilomet" for
+    kilometres, t11 accepts "m1 pro" for "M1 Pro memory bandwidth").
+
 Deliberately engine-agnostic: we ask for a JSON object in the message rather than using
 native function-call plumbing, so the same prompt is comparable across builds and runtimes.
 That measures schema-conformant structured generation, which is the capability at issue.
@@ -53,7 +64,7 @@ TOOL_TASKS = [
  ("t16", "Convert 32 fahrenheit to celsius.",                            "convert_units",{"value": 32, "from": "fahrenheit", "to": "celsius"}),
 ]
 
-# (id, prompt, expected-normalised-answer, alternate-acceptable-strings)
+# (id, prompt, expected-normalised-answer, alternate-acceptable-answers)
 ANSWER_TASKS = [
  ("a01", "What is 128 + 256? Reply with just the number.",                          "384",  []),
  ("a02", "A train travels at 60 km/h for 2.5 hours. How far does it go? Reply with just the number of kilometres.", "150", ["150 km", "150km"]),
@@ -64,6 +75,12 @@ ANSWER_TASKS = [
  ("a07", "What is 15 percent of 240? Reply with just the number.",                   "36",   []),
  ("a08", "Sort these numbers in ascending order and reply with them comma-separated: 5, 12, 3, 9, 1", "1, 3, 5, 9, 12", ["1,3,5,9,12"]),
 ]
+
+# "The answer is: 384" / "Answer: 384" -> "384". Only a leading label is stripped;
+# the rest of the candidate still has to match the whole expected answer.
+_LABEL_RE = re.compile(
+    r"^(?:the\s+)?(?:final\s+|correct\s+)?(?:answer|result|output)\s*(?:is|:|=)?\s*",
+    re.IGNORECASE)
 
 
 def all_tasks():
@@ -80,6 +97,49 @@ def all_tasks():
 
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", str(s)).strip().lower()
+
+
+def clean_answer(s: str) -> str:
+    """Normalise one candidate answer for exact comparison."""
+    s = str(s).strip()
+    s = s.strip("\"'“”‘’")             # wrapping quotes
+    s = re.sub(r"\s+", " ", s).strip()
+    s = _LABEL_RE.sub("", s)          # leading "answer:" style label
+    s = s.rstrip(" .,;:!?")           # sentence punctuation, never a digit
+    s = s.strip("`*_#> \t")           # markdown emphasis / fences / bullets
+    s = s.strip("\"'“”‘’")
+    s = s.rstrip(" .,;:!?").strip()   # punctuation revealed by the strip above
+    return s.lower()
+
+
+def answer_candidates(raw: str):
+    """Explicit answer candidates in a reply, most likely first.
+
+    A candidate is a whole line, the whole reply, or the value after an explicit
+    "=" / "→" separator on a line. Never a substring of prose, so "384" cannot
+    match "3840" and "3" cannot match "at position 3".
+    """
+    if not raw or not str(raw).strip():
+        return []
+    lines = [ln for ln in str(raw).splitlines() if ln.strip()]
+    raw_cands = []
+    if lines:
+        raw_cands.append(lines[-1])   # conventional final line
+        raw_cands.append(lines[0])    # terse models answer on line 1
+        raw_cands.extend(lines)       # any single line that IS the answer
+        # "17 x 23 = 391" / "answer → 391": the value after an explicit
+        # separator is a candidate in its own right.
+        for ln in lines:
+            for sep in ("=", "→"):
+                if sep in ln:
+                    raw_cands.append(ln.rsplit(sep, 1)[1])
+    raw_cands.append(str(raw))        # single-line reply, no newlines
+    out = []
+    for c in raw_cands:
+        c = clean_answer(c)
+        if c and c not in out:
+            out.append(c)
+    return out
 
 
 def extract_object(text: str):
@@ -108,7 +168,7 @@ def extract_object(text: str):
 
 
 def score(task, raw):
-    """Return dict with parsed / tool_ok / args_ok / answer_ok."""
+    """Return dict with parsed / correct / detail for one task reply."""
     if task["kind"] == "tool":
         obj = extract_object(raw)
         if not isinstance(obj, dict):
@@ -132,13 +192,22 @@ def score(task, raw):
                 except Exception:
                     bad.append(f"{k}={got!r}")
             elif _norm(want) not in _norm(got):
+                # intentional: arguments are free text, not single tokens
                 bad.append(f"{k}={got!r}")
         return {"parsed": True, "correct": not bad, "detail": "; ".join(bad) or "ok"}
-    # answer suite
-    txt = _norm(raw)
-    alts = [task["answer"]] + task.get("alt", [])
-    ok = any(_norm(a) in txt for a in alts)
-    return {"parsed": bool(raw), "correct": ok, "detail": txt[:80]}
+
+    # answer suite — equality against explicit candidates
+    cands = answer_candidates(raw)
+    if not cands:
+        return {"parsed": False, "correct": False,
+                "detail": "empty response" if not raw else "no answer candidate"}
+    wants = [w for w in (clean_answer(a) for a in
+                         [task["answer"]] + list(task.get("alt") or [])) if w]
+    match = next((c for c in cands if c in wants), None)
+    if match is not None:
+        return {"parsed": True, "correct": True, "detail": f"ok: {match}"}
+    return {"parsed": True, "correct": False,
+            "detail": f"got {cands[0]!r}, want {' | '.join(wants)!r}"}
 
 
 if __name__ == "__main__":
@@ -149,3 +218,5 @@ if __name__ == "__main__":
         raw, tid = sys.argv[2], sys.argv[3]
         t = [x for x in all_tasks() if x["id"] == tid][0]
         print(json.dumps(score(t, raw)))
+    else:
+        sys.exit(f"unknown command {cmd!r}; use list|score")

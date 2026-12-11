@@ -6,5 +6,7 @@
   "acc": 0.0,
   "tool_acc": 0.0,
   "answer_acc": 0.0,
-  "parse_rate": 0.0
+  "parse_rate": 0.0,
+  "invalid": true,
+  "invalid_reason": "pre-fix harness: max_tokens=300 truncated every thinking-model reply so content was empty, and answers were substring-matched. Records a harness failure, not model quality. See eval/README.md."
 }
