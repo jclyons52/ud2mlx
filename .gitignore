@@ -21,6 +21,14 @@ upload_hf.sh
 
 # build artifacts / large local dirs (added 2026-10-14)
 kq-direct-deq/
+# 50 GB / 27-shard dequantised HF dir: a tracked index here would point at
+# shards that are neither tracked nor present, and `git add -A` would try to
+# stage all 50 GB.
+dequant-q2-check/
 .hermes/
+# Build logs are local evidence only. `git rm --cached` was run over the ~20
+# logs committed before this rule existed; gitignore does not untrack files
+# that are already in the index, so untracked-and-ignored is the only state
+# that matches the intent. Keep new logs out of the repo.
 *.log
 diag_tensor_errors*.json

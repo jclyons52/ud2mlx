@@ -65,10 +65,11 @@
 1. Extract codec map: read GGUF tensor types → `/tmp/q2_map_gguf.json`
    (see direct_kquant_q2.py header).
 2. `./.venv/bin/python direct_kquant_q2.py` (~83 min, ~6 GB RSS).
-3. Post-fix keys in place (builder emits wrong names; fix script inline in
-   session notes — rename `<m>.weight.scales`→`<m>.scales`,
-   `<m>.linear_attn.{A_log,dt_bias}.weight`→bare):
-   TODO: fold the key renames into direct_kquant_q2.py before next use.
+3. No post-build key fixup needed: the builder emits final checkpoint keys
+   inline (commit 34b726b) — quantized modules write `<m>.weight` plus a bare
+   `<m>.scales` sidecar, and `A_log`/`dt_bias` write the bare module key with
+   no `.weight` suffix. The old "rename `<m>.weight.scales`→`<m>.scales`"
+   step is obsolete; a rename pass would now corrupt the key set.
 4. Eval: `run_kq_ppl.py mlx-...-kq-direct wikitext-mlx-sample.txt`.
 
 ## If chasing GGUF parity next
