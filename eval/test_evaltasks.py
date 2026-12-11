@@ -156,18 +156,41 @@ def test_default_budget_is_not_300():
 def test_summary_counts_truncation():
     """A run that only ever returns finish_reason=length must not report 0/24
     as if the model got everything wrong."""
-    rows = [{"kind": "answer", "correct": False, "parsed": False,
-             "finish_reason": "length", "scored_from": None}]
-    summary = _summarise(rows)
-    assert summary["truncated"] == 1 and summary["no_output"] == 1
+    rows = [{"task": "a01", "kind": "answer", "correct": False, "parsed": False,
+             "finish_reason": "length", "scored_from": None, "retried": True,
+             "secs": 1.0}]
+    summary = run_eval.summarise(rows, "m", "t", 2048)
+    assert summary["truncated"] == 1, summary
+    assert summary["no_output"] == 1, summary
+    assert summary["retried"] == 1, summary
+    assert summary["parse_rate"] == 0.0 and summary["accuracy"] == 0.0
 
 
-def _summarise(rows):
-    """Mirror of the counters run_eval.main accumulates (kept in sync by this
-    test: if the two drift, the test fails)."""
-    return {"truncated": sum(r["finish_reason"] == "length" for r in rows),
-            "no_output": sum(r["scored_from"] is None for r in rows),
-            "parsed": sum(bool(r["parsed"]) for r in rows)}
+def test_summarise_is_the_function_main_writes():
+    """main() must build its summary through run_eval.summarise, so the counters
+    the test pins are the counters a run reports."""
+    import inspect
+    src = inspect.getsource(run_eval.main)
+    assert "summarise(" in src
+    # and the per-run counters must come from the rows, not a parallel tally
+    assert "tot += 1" not in src and "retried_n" not in src
+
+
+def test_summarise_over_mixed_rows():
+    rows = [{"task": "t01", "kind": "tool", "correct": True, "parsed": True,
+             "finish_reason": "stop", "scored_from": "content", "retried": False,
+             "secs": 2.0},
+            {"task": "a01", "kind": "answer", "correct": True, "parsed": True,
+             "finish_reason": "stop", "scored_from": "reasoning",
+             "retried": False, "secs": 4.0},
+            {"task": "a02", "kind": "answer", "correct": False, "parsed": False,
+             "finish_reason": "length", "scored_from": None, "retried": True,
+             "secs": 6.0}]
+    s = run_eval.summarise(rows, "m", "t", 2048)
+    assert s["tasks"] == 3 and s["correct"] == 2 and s["parsed"] == 2, s
+    assert s["tool_acc"] == 1.0 and s["answer_acc"] == 0.5, s
+    assert s["truncated"] == 1 and s["no_output"] == 1 and s["retried"] == 1, s
+    assert s["mean_secs"] == 4.0, s
 
 
 if __name__ == "__main__":

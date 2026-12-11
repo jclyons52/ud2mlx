@@ -103,7 +103,15 @@ def main():
         if hf is None:
             continue
         v = np.asarray(vec, dtype=np.float32)
-        imp_by_hf[hf] = v[P].copy() if ".ssm_out." in hf else v
+        if hf.endswith("linear_attn.out_proj.weight"):
+            # out_proj imatrix: gguf tiled head order -> hf grouped order.
+            # (The condition used to test ".ssm_out." in the HF name, which
+            # never matches — these keys are linear_attn.out_proj — so shard 1
+            # was re-encoded with tiled-order importance weights while every
+            # other shard used grouped order.)
+            imp_by_hf[hf] = v.reshape(48, -1)[P].reshape(-1)
+        else:
+            imp_by_hf[hf] = v
 
     # group needed hf tensors (shard-1 keys only)
     need = {}

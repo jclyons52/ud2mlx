@@ -1,9 +1,19 @@
 """Convert an unsloth GGUF to a native kquant MLX checkpoint.
 
 Raw-block passthrough: the GGUF wire bytes ARE the kquant packed rows, so
-tensors are copied (zero-copy via load_gguf) without re-quantization. The
-result loads with mlx_kquant.loader (or mlx_lm.load after
-patch_mlx_lm_load()) and runs on fused kq.quantized_matmul kernels.
+tensors are copied (zero-copy via load_gguf) without re-quantization.
+
+WARNING — the output is NOT runnable as-is. GGUF stores the linear-attention
+tensors in llama.cpp convention, and this script copies them verbatim:
+  * `ssm_a` lands under `A_log` as A = -exp(A_log) in tiled V-head order, while
+    the runtime applies exp(-exp(A_log)) and wants raw A_log in HF grouped order;
+  * `dt_bias` and the conv1d v-channel segment stay in tiled head order;
+  * the V rows of `attn_qkv` / `attn_gate` and the input columns of `ssm_out`
+    are not unpermuted to HF grouped order.
+A checkpoint built here and loaded directly evaluates at ~4x10^5 PPL
+(RESUME-NOTES.md). Run fix_passthrough_linear_attn.py over it first, or use
+direct_kquant_q2.py, which quantizes the fp16 HF base directly and needs no
+post-fix. The banner printed by main() repeats this list.
 """
 import argparse
 import json
@@ -43,6 +53,16 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--shard-gb', type=float, default=2.0)
     args = ap.parse_args()
+    print("""
+!! NOT A RUNNABLE CHECKPOINT ON ITS OWN !!
+GGUF linear-attention tensors are copied in llama.cpp convention:
+  A_log   = -exp(A_log), tiled V-head order  (runtime wants raw log, grouped)
+  dt_bias, conv1d v-channels               -> still tiled head order
+  attn_qkv / attn_gate V rows, ssm_out in-cols -> not unpermuted
+Run fix_passthrough_linear_attn.py over the output before loading, or use
+direct_kquant_q2.py (quantizes the HF base directly, no post-fix needed).
+An unfixed build measures ~4e5 PPL.
+""", flush=True)
     arrays, codecs, meta, shapes = kq.load_gguf(args.gguf, zero_copy=True)
     print(f'[1/4] gguf: {len(arrays)} tensors, {len(codecs)} quantized')
 

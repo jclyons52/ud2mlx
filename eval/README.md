@@ -61,6 +61,21 @@ roll-up in `summary-<tag>.json`; neither is written into the repo by default.
 was produced by the pre-fix harness — 300-token budget plus content-only
 scoring — and records a harness failure, not the model's quality. It is kept
 only as a record of that failure and is marked `"invalid": true`; do not quote
-it. The other tracked summaries use an older schema (`n`/`acc`/`answer_acc`)
-from an earlier uncommitted harness; re-run them with `run_eval.py` before
-comparing across builds.
+it.
+
+## Tracked summaries: two schemas
+
+These predate this harness and are not interchangeable — check the keys before
+scripting a cross-build comparison:
+
+| file | width keys | extras |
+|------|-----------|--------|
+| `summary-deployed-4bit.json` | `tasks`, `parsed`, `accuracy` | `mean_secs` |
+| `summary-ours-v3_3.95bpw.json` | `tasks`, `parsed`, `accuracy` | `mean_secs` |
+| `summary-ours-Q3_K_XL-gptq-direct.json` | `n`, `acc`, `parse_rate` | — |
+| `summary-ours-Q4_K_M-imatrix.json` | `n`, `acc`, `parse_rate` | — |
+| `summary-ours-Q2_K_XL-kq-direct.json` | `n`, `acc`, `parse_rate` | `invalid`, `invalid_reason` |
+
+`run_eval.py` emits the third shape plus `truncated`/`no_output`/`retried`/
+`max_tok`; re-run a build through it before comparing numbers produced by
+different harnesses.

@@ -39,7 +39,9 @@ BODY['IQ2_XS'] = """
     uint g = off / 32, l = (off % 32) / 8;
     device const uint8_t* w2 = b + 2 + 8*g + 2*l;
     uint w = (uint)w2[0] | ((uint)w2[1] << 8);
-    uint nib = (l < 2) ? (b[66 + g/2] & 0xf) : (b[66 + g/2] >> 4);
+    // block_iq2_xs: 8 scale bytes at 66, one per group g; byte g's low nibble
+    // holds l=0,1 and its high nibble l=2,3 (ggml dequantize_row_iq2_xs).
+    uint nib = (l < 2) ? (b[66 + g] & 0xf) : (b[66 + g] >> 4);
     float db = d * 0.25f * (0.5f + (float)nib);
     device const uint8_t* gr = grid + (w & 511) * 8;
     uint8_t sb = aux[(w >> 9) & 127];
@@ -53,7 +55,9 @@ BODY['IQ2_S'] = """
     device const uint8_t* b = data + blk * BB;
     float d = (float)as_type<half>((ushort)(b[0] | (b[1] << 8)));
     uint g = off / 32, l = (off % 32) / 8;
-    uint nib = (g % 2 == 0) ? (b[74 + g/2] & 0xf) : (b[74 + g/2] >> 4);
+    // block_iq2_s: 8 scale bytes at 74, one per group g (not the IQ3_S layout,
+    // which has 4 scale bytes shared by two groups); nibble selected by l.
+    uint nib = (l < 2) ? (b[74 + g] & 0xf) : (b[74 + g] >> 4);
     float db = d * 0.25f * (0.5f + (float)nib);
     uint idx = (uint)b[2 + 4*g + l] | ((((uint)b[66 + g]) << (8 - 2*l)) & 0x300);
     device const uint8_t* gr = grid + idx * 8;

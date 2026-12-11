@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""Per-tensor weighted-error diff: unsloth GGUF vs our kq-direct build vs our
-current-ggml re-encode (ours-enc GGUF). Memory-lean: streams one shard at a
-time, holds only the current block's tensors.
+"""Per-tensor weighted-error diff: unsloth GGUF vs our current-ggml re-encode
+(ours-enc GGUF), both against the fp16 base. Two legs, not three — the
+kq-direct leg is NOT measured here (see "Note" below). Memory-lean: streams one
+shard at a time, holds only the current block's tensors.
+
+Note: an earlier version of this docstring advertised a third leg against our
+kq-direct build. It was never implemented — the kq key lookup was computed and
+discarded and the kq-direct helpers were never called — so diag_tensor_errors.json
+carries only err_unsloth/err_ours. Do not cite its numbers as evidence about the
+kq-direct build's per-tensor error.
 
 Usage: ./.venv/bin/python diag_tensor_errors.py [--max-blocks N]
 """
@@ -62,46 +69,6 @@ def head_perm_inv():
     return out
 
 
-def kq_key(hf_name):
-    if hf_name == "lm_head.weight":
-        return "language_model.lm_head"
-    rest = hf_name.replace("model.language_model.", "")
-    rest = rest.replace("model.layers.", "layers.")  # map_name emits model.layers.N
-    if rest.endswith(".weight"):
-        rest = rest[: -len(".weight")]
-    return f"language_model.model.{rest}"
-
-
-def build_base_index():
-    """{hf_name: (shard_path, dtype)} without loading data."""
-    idx = {}
-    for sf in sorted(BASE_DIR.glob("model-*.safetensors")):
-        with mx.mmap(str(sf)) if False else open(sf, "rb"):
-            pass
-    return idx
-
-
-def base_lookup(hf_name):
-    """Load one tensor from base shards (linear scan, memoized shard)."""
-    global _cur_shard, _cur_d
-    for sf in sorted(BASE_DIR.glob("model-*.safetensors")):
-        if sf != _cur_shard:
-            if _cur_d is not None:
-                del _cur_d
-            _cur_shard = sf
-            _cur_d = mx.load(str(sf))
-        if hf_name in _cur_d:
-            t = _cur_d[hf_name]
-            t = mx.astype(t, mx.float32)
-            arr = np.asarray(t)
-            return arr
-    return None
-
-
-_cur_shard = None
-_cur_d = None
-
-
 def werr(w, base, imp):
     d = w - base
     if imp is not None and imp.shape[0] == base.shape[1]:
@@ -134,9 +101,6 @@ def main():
     reader_our = GGUFReader(str(GGUF_OURS))
     tensors_un = {t.name: t for t in reader_un.tensors}
     tensors_our = {t.name: t for t in reader_our.tensors}
-
-    cfg = json.loads((KQ_DIR / "config.json").read_text())
-    per_tensor = cfg["quantization"]["per_tensor"]
 
     # which hf tensors we need, grouped by base shard
     wanted = []  # (gguf_name, hf, blk)
@@ -204,8 +168,6 @@ def main():
                 w_our = gguf_dequant(t_our, c_our)
                 row["err_ours"] = round(werr(w_our, w0, im_hf.get(hf)), 6)
                 del w_our
-            key = kq_key(hf)
-            codec_kq = per_tensor.get(key)
             del w0
             results.append(row)
             print(json.dumps(row), flush=True)
@@ -227,10 +189,6 @@ def main():
         u = a[0] / a[1] if a[1] else float("nan")
         o = a[2] / a[3] if a[3] else float("nan")
         print(f"{c:10} {a[1]:>4} {u:9.4f} {o:9.4f}")
-
-
-def kq_tensors_lazy(sf, key):
-    return set()
 
 
 if __name__ == "__main__":

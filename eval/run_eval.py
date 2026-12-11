@@ -72,6 +72,33 @@ def ask(model, prompt, max_tokens, port, key):
             "secs": secs}
 
 
+def summarise(rows, model, tag, max_tok):
+    """Roll-up for a run, derived entirely from the rows.
+
+    Pure so the test and main() cannot disagree: every counter here is a
+    function of the row dicts main() writes, not of a parallel accumulator.
+    """
+    n = len(rows)
+
+    def acc(kind):
+        sub = [r for r in rows if r["kind"] == kind]
+        return round(sum(bool(r["correct"]) for r in sub) / max(1, len(sub)), 3)
+
+    correct = sum(bool(r["correct"]) for r in rows)
+    parsed = sum(bool(r["parsed"]) for r in rows)
+    return {"model": model, "tag": tag, "tasks": n,
+            "parsed": parsed, "correct": correct,
+            "accuracy": round(correct / n, 3) if n else 0.0,
+            "tool_acc": acc("tool"), "answer_acc": acc("answer"),
+            "parse_rate": round(parsed / n, 3) if n else 0.0,
+            "truncated": sum(r.get("finish_reason") == "length" for r in rows),
+            "no_output": sum(r.get("scored_from") is None for r in rows),
+            "retried": sum(bool(r.get("retried")) for r in rows),
+            "max_tok": max_tok,
+            "mean_secs": round(sum(r.get("secs") or 0 for r in rows)
+                               / max(1, n), 1)}
+
+
 def main(argv):
     port = os.environ.get("EVAL_PORT", "8083")
     key = os.environ.get("EVAL_KEY", "sk-eval-1234")
@@ -92,7 +119,6 @@ def main(argv):
 
     print(f"model={model}  tasks={len(tasks)}  port={port}  max_tok={max_tok}",
           flush=True)
-    tot = cor = parsed_n = truncated = no_output = retried_n = 0
     rows = []
     with open(out, "w") as fh:      # fresh file: stale rows from an old tag lie
         for t in tasks:
@@ -120,12 +146,6 @@ def main(argv):
                                 f"no content or reasoning"
                                 if got["finish_reason"] == "length" else s["detail"])}
 
-            tot += 1
-            cor += bool(s["correct"])
-            parsed_n += bool(s["parsed"])
-            truncated += got["finish_reason"] == "length"
-            no_output += source is None
-            retried_n += retried
             row = {"task": t["id"], "kind": t["kind"], **s,
                    "secs": round(got["secs"], 1),
                    "out_tok": (got["usage"] or {}).get("completion_tokens"),
@@ -140,19 +160,7 @@ def main(argv):
             print(f"  {t['id']} {flag:4s} {got['secs']:6.1f}s {extra}"
                   f" {s['detail'][:60]}", flush=True)
 
-    def acc(kind):
-        sub = [r for r in rows if r["kind"] == kind]
-        return round(sum(r["correct"] for r in sub) / max(1, len(sub)), 3)
-
-    summary = {"model": model, "tag": tag, "tasks": tot, "parsed": parsed_n,
-               "correct": cor,
-               "accuracy": round(cor / tot, 3) if tot else 0.0,
-               "tool_acc": acc("tool"), "answer_acc": acc("answer"),
-               "parse_rate": round(parsed_n / tot, 3) if tot else 0.0,
-               "truncated": truncated, "no_output": no_output,
-               "retried": retried_n,
-               "max_tok": max_tok,
-               "mean_secs": round(sum(r["secs"] for r in rows) / max(1, len(rows)), 1)}
+    summary = summarise(rows, model, tag, max_tok)
     with open(os.path.join(out_dir, f"summary-{tag}.json"), "w") as fh:
         json.dump(summary, fh, indent=2)
     print("\n" + json.dumps(summary), flush=True)

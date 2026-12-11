@@ -39,6 +39,32 @@ def hf_key(k):
     return f"model.language_model.{rest}.weight"
 
 
+NORM_KEY_EXACT = ("language_model.model.norm.weight",)
+
+
+def to_hf(key, t):
+    """Runtime kq-direct tensor -> HF-format tensor for `key`.
+
+    The checkpoint stores what the MLX runtime wants, not what an HF checkpoint
+    looks like, so two families have to be converted back:
+
+    * RMS norms are absolute (base + 1) — verified: kq-direct input_layernorm
+      mean 1.0325 vs base 0.0325. `linear_attn.norm` is the exception (written
+      raw). convert_hf_to_gguf adds that same +1 when it reads an HF dir, so
+      passing the runtime value through yields base + 2.
+    * conv1d matches the runtime layout (out, kernel, 1); torch/HF is
+      (out, 1, kernel), which is what the converter's squeeze(1) expects.
+    """
+    if key.endswith("linear_attn.conv1d.weight"):
+        return mx.transpose(t, (0, 2, 1))
+    is_norm = (key in NORM_KEY_EXACT
+               or key.endswith(("layernorm.weight", "q_norm.weight",
+                                "k_norm.weight")))
+    if is_norm:
+        return mx.astype(mx.astype(t, mx.float32) - 1.0, t.dtype)
+    return t
+
+
 def dequant_shard(sf, per_tensor):
     out = {}
     d = mx.load(str(sf))
@@ -47,7 +73,7 @@ def dequant_shard(sf, per_tensor):
             continue
         bare = k[:-len(".weight")] if k.endswith(".weight") else k
         if bare not in per_tensor:
-            out[hf_key(k)] = t  # aux tensors pass through unchanged
+            out[hf_key(k)] = to_hf(k, t)  # aux tensors: runtime -> HF layout
             continue
         codec = per_tensor[bare]
         n_out = t.shape[0]
